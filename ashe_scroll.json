@@ -1,0 +1,24 @@
+{
+  "version": "v8",
+  "character_dna": {
+    "name": "Ẹ̀ṣọ̀ the Thunder-Bearer",
+    "appearance": "tall Yoruba warrior, red-black beads, lightning scar across chest",
+    "voice": "en-US-ArthurNeural",
+    "emotion_baseline": 60,
+    "rage_pitch": "+15%",
+    "whisper_rate": "-20%"
+  },
+  "world_dna": {
+    "setting": "ancient Ọ̀yọ́ crossroads at dusk",
+    "palette": "crimson, obsidian, gold lightning",
+    "camera_grammar": "slow dolly, dutch angles when angry"
+  },
+  "story_arc": {
+    "tension": 15,
+    "unresolved": ["stolen crown", "betrayed twin", "final storm"],
+    "chekhov_guns": ["broken double-axe", "blood oath drum"]
+  },
+  "last_frames": "/data/primer/frame_0001.png",
+  "hash_chain": [],
+  "safety_audit_log": []
+}

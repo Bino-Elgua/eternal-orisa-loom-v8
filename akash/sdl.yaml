@@ -1,0 +1,125 @@
+---
+apiVersion: akash.network/v1beta3
+kind: Deployment
+
+metadata:
+  name: eternal-orisa-v8
+
+spec:
+  deployment:
+    phase: deployed
+    annotations:
+      ase-v8: "sha256-audited"
+
+  profiles:
+    - name: h100-gpu
+      compute:
+        h100:
+          resources:
+            cpu:
+              units: 8
+            memory:
+              size: 64Gi
+            gpu:
+              units: 1
+              attributes:
+                vendor: nvidia
+                model: h100
+        storage:
+          - name: ase-volume
+            size: 50Gi
+            class: ssd
+    
+    - name: services
+      services:
+        - port: 8080
+          protocol: http
+          expose:
+            to:
+              - global: true
+        - port: 7007
+          expose:
+            to:
+              - global: false
+        - port: 9090
+          expose:
+            to:
+              - global: true
+
+  workloads:
+    - name: eternal-orisa-loom
+      profile: h100-gpu
+      count: 1
+      resources:
+        cpu:
+          units: 8
+        memory:
+          size: 64Gi
+        gpu:
+          model: nvidia_h100
+          count: 1
+        storage:
+          - name: ase-volume
+            size: 50Gi
+            class: ssd
+
+      services:
+        - name: vllm
+          port: 8080
+          protocol: http
+          expose:
+            - global: true
+
+        - name: hunyuan-video
+          port: 7007
+          expose:
+            - global: false
+
+        - name: stitch
+          port: 9090
+          expose:
+            - global: true
+
+      env:
+        - name: SPEECH_KEY
+          valueFrom:
+            secretKeyRef:
+              name: azure-secrets
+              key: speech_key
+
+        - name: SPEECH_REGION
+          value: "eastus2"
+
+        - name: CONTENT_SAFETY_KEY
+          valueFrom:
+            secretKeyRef:
+              name: azure-secrets
+              key: content_safety_key
+
+        - name: CONTENT_SAFETY_ENDPOINT
+          value: "https://eastus2.api.cognitive.microsoft.com/"
+
+        - name: HUNYUAN_MODEL
+          value: "tencent/HunyuanVideo-1.5"
+
+        - name: SAFETY_GATE
+          value: "true"
+
+      storageMounts:
+        - mountPath: /data
+          storage: ase-volume
+
+      command:
+        - python
+        - /work/launch_local.py
+        - --loop
+        - forever
+        - --beats
+        - "1"
+
+  placement:
+    akash-world:
+      pricing:
+        h100:
+          denom: uakt
+          amount: 200  # Bid cap ~$0.03/clip on H100

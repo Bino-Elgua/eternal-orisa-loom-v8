@@ -1,0 +1,21 @@
+version: "3.9"
+
+services:
+  loom-conductor:
+    build: .
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - SPEECH_KEY=${SPEECH_KEY}
+      - SPEECH_REGION=${SPEECH_REGION:-eastus2}
+      - CONTENT_SAFETY_KEY=${CONTENT_SAFETY_KEY}
+      - CONTENT_SAFETY_ENDPOINT=${CONTENT_SAFETY_ENDPOINT:-https://eastus2.api.cognitive.microsoft.com/}
+    volumes:
+      - ./output:/output
+      - ./data:/data
+      - ./work:/work
+    ports:
+      - "8080:8080"  # vLLM Hunyuan-Large
+      - "7007:7007"  # HunyuanVideo-1.5
+      - "9090:9090"  # Stitch API
+    command: ["python", "/work/launch_local.py", "--loop", "forever", "--beats", "1"]
