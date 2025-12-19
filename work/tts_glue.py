@@ -1,75 +1,49 @@
 #!/usr/bin/env python3
 """
-work/tts_glue.py — Azure SSML TTS with Character Count Ledger
-Converts beat dialogue to audio, logs char count for cost tracking.
+work/tts_glue.py — Pluggable TTS Backend
+Converts beat dialogue to audio using configured provider (Azure, Google, ElevenLabs, OpenAI).
+Logs char count for cost tracking.
 """
 
 import json
-import os
 import subprocess
-from pathlib import Path
+from config_manager import ConfigManager
+from tts_factory import TTSFactory
 
 
-def synthesize_speech(beat: dict, output_wav: str) -> float:
+def synthesize_speech(beat: dict, output_wav: str, config_path: str = None) -> tuple:
     """
-    Call Azure Cognitive Services Speech API via subprocess.
-    Returns: character count for billing ledger.
+    Call configured TTS backend to synthesize speech.
+    Supports: Azure, Google, ElevenLabs, OpenAI
     
-    Note: Requires azure-cognitiveservices-speech installed.
-    Pricing: $16/1M chars for neural voices (~$0.0024 per 150-char/10-sec clip).
+    Returns: (character_count, estimated_cost)
     """
+    
+    # Load config and get active TTS
+    config_mgr = ConfigManager(config_path)
+    provider_name, provider_config = config_mgr.get_active_tts()
+    
+    # Create TTS backend
+    backend_type = provider_config.get("type")
+    backend = TTSFactory.create(backend_type, provider_config)
     
     dialogue = beat.get("dialogue", "silence")
-    char_count = len(dialogue)
-    
-    # Build SSML with prosody
-    ssml = f"""<speak version='1.0' xml:lang='en-US'>
-    <voice name='en-US-ArthurNeural'>
-        <prosody rate='{beat.get("prosody_rate", "+0%")}' pitch='{beat.get("prosody_pitch", "+0%")}'>
-            {dialogue}
-        </prosody>
-    </voice>
-</speak>"""
+    prosody = {
+        "rate": beat.get("prosody_rate", "+0%"),
+        "pitch": beat.get("prosody_pitch", "+0%")
+    }
     
     try:
-        import azure.cognitiveservices.speech as speechsdk
-        
-        speech_key = os.environ.get("SPEECH_KEY")
-        speech_region = os.environ.get("SPEECH_REGION", "eastus2")
-        
-        if not speech_key:
-            raise ValueError("SPEECH_KEY env var not set")
-        
-        speech_config = speechsdk.SpeechConfig(
-            subscription=speech_key,
-            region=speech_region
-        )
-        
-        # Use neural HD voice for best quality
-        audio_config = speechsdk.audio.AudioOutputConfig(filename=output_wav)
-        synthesizer = speechsdk.SpeechSynthesizer(
-            speech_config=speech_config,
-            audio_config=audio_config
-        )
-        
-        result = synthesizer.speak_ssml_async(ssml).get()
-        
-        if result.reason == speechsdk.ResultReason.SynthesizingAudioCompleted:
-            print(f"🔊 TTS: '{dialogue}' ({char_count} chars) → {output_wav}")
-            tts_cost = (16 / 1e6) * char_count  # $16 per 1M chars
-            print(f"💰 TTS Cost: ${tts_cost:.6f}")
-            return char_count
-        else:
-            raise Exception(f"TTS failed: {result.reason}")
+        # Call TTS backend
+        char_count, cost = backend.synthesize(dialogue, output_wav, prosody)
+        print(f"✓ TTS via {provider_name}: {char_count} chars, ${cost:.6f}")
+        return char_count, cost
     
-    except ImportError:
-        print("⚠️  azure-cognitiveservices-speech not installed. Generating silent WAV...")
-        _generate_silent_wav(output_wav, duration=5)
-        return char_count
     except Exception as e:
         print(f"❌ TTS error: {e}. Generating silent WAV fallback...")
         _generate_silent_wav(output_wav, duration=5)
-        return char_count
+        char_count = len(dialogue)
+        return char_count, 0.0
 
 
 def _generate_silent_wav(output_path: str, duration: float = 5.0):

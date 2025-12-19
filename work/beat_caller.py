@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-work/beat_caller.py — vLLM Hunyuan-Large Prompt
-Calls OpenAI-compatible endpoint to generate beat JSON.
+work/beat_caller.py — Pluggable Beat Generator
+Calls configured LLM (vLLM, OpenAI, Anthropic, Ollama) to generate narrative beats.
 """
 
 import json
-import requests
 from pydantic import BaseModel
+from config_manager import ConfigManager
+from llm_factory import LLMFactory
 
 
 class BeatSchema(BaseModel):
-    """Beat JSON schema (OpenAI-compatible response format)."""
+    """Beat JSON schema."""
     id: str
     dialogue: str
     prosody_rate: str
@@ -19,15 +20,27 @@ class BeatSchema(BaseModel):
     next_tension: int
 
 
-def generate_beat(scroll: dict, tension: int) -> dict:
+def generate_beat(scroll: dict, tension: int, config_path: str = None) -> dict:
     """
-    Call vLLM Hunyuan-Large at localhost:8080
+    Call configured LLM backend to generate beat JSON.
+    Supports: vLLM, OpenAI, Anthropic, Ollama
+    
     Returns: parsed beat JSON
     """
     
+    # Load config and get active LLM
+    config_mgr = ConfigManager(config_path)
+    provider_name, provider_config = config_mgr.get_active_llm()
+    
+    # Create LLM backend
+    backend_type = provider_config.get("type")
+    backend = LLMFactory.create(backend_type, provider_config)
+    
+    # Build prompt
+    system_prompt = "You are a creative beat generator for an eternal video narrative about Ẹ̀ṣọ̀, a Yoruba trickster god. Respond ONLY with valid JSON, no markdown."
+    
     beat_prompt = f"""
-You are a creative beat generator for an eternal video narrative about Ẹ̀ṣọ̀, a Yoruba trickster god.
-Generate a single 5-second beat (one scene action). Respond ONLY with JSON, no markdown.
+Generate a single 5-second beat (one scene action).
 
 Story Context:
 - Character: {scroll['character_dna']['name']}
@@ -35,49 +48,30 @@ Story Context:
 - Current Tension: {tension}
 - Unresolved: {', '.join(scroll['story_arc']['unresolved'])}
 
-Respond with this JSON structure only:
+Respond with ONLY this JSON (no extra text):
 {{
-    "id": "beat_{{timestamp}}",
+    "id": "beat_{tension}_{len(scroll['story_arc']['unresolved'])}",
     "dialogue": "what the character says (keep <20 words, no profanity)",
-    "prosody_rate": "+0% or -10% etc (playback speed)",
-    "prosody_pitch": "+0% or +15% (voice pitch)",
-    "camera_move": "slow dolly forward, static, pan left, etc",
+    "prosody_rate": "+0%",
+    "prosody_pitch": "+0%",
+    "camera_move": "slow dolly forward",
     "next_tension": {min(tension + 5, 100)}
 }}
 """
     
     try:
-        response = requests.post(
-            "http://localhost:8080/v1/chat/completions",
-            json={
-                "model": "tencent/Tencent-Hunyuan-Large",
-                "messages": [
-                    {"role": "system", "content": "You are a JSON-generating AI. Respond ONLY with valid JSON."},
-                    {"role": "user", "content": beat_prompt}
-                ],
-                "temperature": 0.7,
-                "max_tokens": 512
-            },
-            timeout=30
-        )
+        # Call LLM backend
+        response = backend.call(system_prompt, beat_prompt)
         
-        if response.status_code != 200:
-            raise Exception(f"vLLM error: {response.status_code} {response.text}")
-        
-        data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        
-        # Parse JSON from response (may have extra whitespace)
-        beat_data = json.loads(content)
+        # Parse JSON from response
+        beat_data = json.loads(response)
         beat = BeatSchema(**beat_data)
         
-        print(f"⚡ Beat generated: {beat.id}")
+        print(f"⚡ Beat generated via {provider_name}: {beat.id}")
         return beat.model_dump()
     
-    except requests.exceptions.ConnectionError:
-        raise Exception("❌ vLLM not running at localhost:8080. Start with: docker compose up")
     except json.JSONDecodeError as e:
-        raise Exception(f"❌ vLLM response not valid JSON: {e}")
+        raise Exception(f"❌ LLM response not valid JSON: {e}")
     except Exception as e:
         raise Exception(f"❌ Beat generation failed: {e}")
 
